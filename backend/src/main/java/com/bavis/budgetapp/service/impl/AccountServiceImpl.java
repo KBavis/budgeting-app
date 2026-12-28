@@ -212,7 +212,7 @@ public class AccountServiceImpl implements AccountService{
 
 		String newName = updateAccountDto.getAccountName() != null ? updateAccountDto.getAccountName() : currentName;
 		AccountType newType = updateAccountDto.getAccountType() != null ? updateAccountDto.getAccountType() : currentType;
-		Double newBalance = currentBalance;
+		Double newBalance = updateAccountDto.getBalance() != null ? updateAccountDto.getBalance() : currentBalance;
 
 		AccountVt updateVt = AccountVt.builder()
 				.account(accountToUpdate)

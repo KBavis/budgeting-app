@@ -13,6 +13,7 @@ import com.bavis.budgetapp.entity.AccountVt;
 import com.bavis.budgetapp.entity.Connection;
 import com.bavis.budgetapp.entity.User;
 import com.bavis.budgetapp.dto.request.ConnectAccountRequestDto;
+import com.bavis.budgetapp.dto.request.UpdateAccountDto;
 import com.bavis.budgetapp.model.LinkToken;
 import com.bavis.budgetapp.service.ConnectionService;
 import com.bavis.budgetapp.service.EffectivityService;
@@ -386,6 +387,55 @@ public class AccountServiceTests {
 
         // Assert
         assertTrue(actualAccounts.isEmpty());
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Updating an Account
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Syncing passes the live Plaid balance through update(), so it must be the balance that gets stored
+     */
+    @Test
+    void testUpdate_WithBalance_StoresNewBalance() {
+        //Arrange
+        arrangeActiveAccountWithBalance(5565.51);
+
+        //Act
+        accountService.update(UpdateAccountDto.builder().accountId(accountId).balance(0.0).build());
+
+        //Assert
+        AccountVt active = effectivityService.getActiveVt(expectedAccount.getValidTimes(), LocalDate.now());
+        assertEquals(0.0, active.getBalance());
+        assertEquals("Checking", active.getAccountName());
+        assertEquals(AccountType.CHECKING, active.getAccountType());
+    }
+
+    @Test
+    void testUpdate_WithoutBalance_KeepsCurrentBalance() {
+        //Arrange
+        arrangeActiveAccountWithBalance(5565.51);
+
+        //Act
+        accountService.update(UpdateAccountDto.builder().accountId(accountId).accountName("Renamed").build());
+
+        //Assert
+        AccountVt active = effectivityService.getActiveVt(expectedAccount.getValidTimes(), LocalDate.now());
+        assertEquals(5565.51, active.getBalance());
+        assertEquals("Renamed", active.getAccountName());
+    }
+
+    private void arrangeActiveAccountWithBalance(double balance) {
+        expectedAccount.getValidTimes().add(AccountVt.builder()
+                .account(expectedAccount)
+                .accountName("Checking")
+                .accountType(AccountType.CHECKING)
+                .balance(balance)
+                .startDate(LocalDate.now().minusMonths(1))
+                .endDate(TemporalConstants.END_OF_TIME)
+                .build());
+        when(accountRepository.findByAccountIdAndAsOf(eq(accountId), any())).thenReturn(Optional.of(expectedAccount));
+        when(accountRepository.save(expectedAccount)).thenReturn(expectedAccount);
     }
 
     // ---------------------------------------------------------------------------------------------
