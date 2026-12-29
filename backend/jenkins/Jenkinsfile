@@ -139,7 +139,7 @@ pipeline {
                             scp -i "%SSH_KEY%" -o StrictHostKeyChecking=no compose.yaml %SSH_USER%@%SERVER_IP%:/home/deployuser
 
                             REM ssh to check that the server has every value the app needs and download the new version, both while the site is still up. Then update version and restart containers
-                            ssh -i "%SSH_KEY%" -o StrictHostKeyChecking=no %SSH_USER%@%SERVER_IP% "cd /home/deployuser && for n in USERNAME PASSWORD PLAID_CLIENT_ID PLAID_SECRET MAILGUN_API_KEY; do grep -q ^$n=. .env || { echo Deploy stopped and the site was left running. $n has no value in the .env file on the server; exit 1; }; done && BACKEND_VERSION=%VERSION% docker-compose pull backend suggestion-engine && docker-compose down && sed -i 's/^BACKEND_VERSION=.*/BACKEND_VERSION=%VERSION%/' .env && docker-compose up -d"
+                            ssh -i "%SSH_KEY%" -o StrictHostKeyChecking=no %SSH_USER%@%SERVER_IP% "cd /home/deployuser && { grep -q PASSWORD=.{DB_PASS} compose.yaml || { echo Deploy stopped and the site was left running. The DB_PASS change is not merged into main yet; exit 1; }; } && for n in DB_PASS PLAID_CLIENT_ID PLAID_SECRET MAILGUN_API_KEY; do grep -q ^$n=. .env || { echo Deploy stopped and the site was left running. $n has no value in the .env file on the server; exit 1; }; done && BACKEND_VERSION=%VERSION% docker-compose pull backend suggestion-engine && docker-compose down && sed -i 's/^BACKEND_VERSION=.*/BACKEND_VERSION=%VERSION%/' .env && docker-compose up -d"
                         '''
                     }
                 }
