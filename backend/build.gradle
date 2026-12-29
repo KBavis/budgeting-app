@@ -67,6 +67,13 @@ tasks.named('test') {
 	useJUnitPlatform()
 }
 
+// Releases contain application.yaml only, never .env or the settings for one environment
+tasks.withType(Jar).configureEach {
+	exclude '**/.env*', '**/application-*.yaml', '**/application-*.yml', '**/application-*.properties'
+}
+
+apply from: 'gradle/release-checks.gradle'
+
 tasks.named('bootRun', {
 	args = ["--spring.profiles.active=local"]
 })
