@@ -21,6 +21,8 @@ const Breakdown = ({ performance }) => {
     // Use standardized budget status utility matching home page & dashboard
     const budgetStatus = getBudgetStatus(totalSpend, totalAmountAllocated);
     const barWidth = Math.min(percentUtilized, 100);
+    // utilization is always 0 without a budget, so any spending counts as over budget
+    const isOverBudget = totalAmountAllocated > 0 ? rawUtilization > 1.0 : totalSpend > 0;
 
     return (
         <div className={`border rounded-2xl shadow-md flex flex-col p-6 transition-all ${
@@ -45,8 +47,8 @@ const Breakdown = ({ performance }) => {
                         ? `${budgetStatus.textClass} bg-slate-900/60 border-slate-700`
                         : `${budgetStatus.textClass} bg-slate-50 border-slate-200`
                 }`}>
-                    {rawUtilization <= 1.0 ? <FaCheckCircle size={10} /> : <FaExclamationTriangle size={10} />}
-                    <span>{rawUtilization <= 1.0 ? 'On Track' : 'Over Budget'}</span>
+                    {isOverBudget ? <FaExclamationTriangle size={10} /> : <FaCheckCircle size={10} />}
+                    <span>{isOverBudget ? 'Over Budget' : 'On Track'}</span>
                 </span>
             </div>
 
