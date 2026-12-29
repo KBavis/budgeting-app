@@ -36,8 +36,8 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - USERNAME=${USERNAME}
-      - PASSWORD=${PASSWORD}
+      - USERNAME=${DB_USER}
+      - PASSWORD=${DB_PASS}
       - PLAID_CLIENT_ID=${PLAID_CLIENT_ID}
       - PLAID_SECRET=${PLAID_SECRET}
       - PLAID_ENV=production
