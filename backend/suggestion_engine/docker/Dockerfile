@@ -32,7 +32,7 @@ WORKDIR /app
 COPY --from=builder /root/.local /root/.local
 
 # copy code
-COPY . /app
+COPY suggestion_engine /app/suggestion_engine
 
 # expose relevant port 
 EXPOSE 8000

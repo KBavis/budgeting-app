@@ -1,0 +1,135 @@
+// Stops a release that would publish a password or key. Messages give line numbers, never values.
+
+// What is left of a value once ${NAME} is taken out. For ${NAME:default}, the default is left.
+def typedIn = { String value ->
+	def text = value
+	def previous = null
+	while (text != previous) {
+		previous = text
+		text = text.replaceAll(/\$\{[^\$\{\}:]*:?([^\$\{\}]*)\}/, '$1')
+	}
+	text.trim()
+}
+
+// Comments count too, because they are published with the file.
+def problemsIn = { String text ->
+	if (text.contains('\u0000') || text.contains('\uFFFD')) {
+		return ['can\'t be read. Save it as UTF-8']
+	}
+	def secretName = /(?i)(?:password|passwd|passphrase|pwd|secret|token|credential|(?<![a-z])pass(?![a-z])|(?:api|private|access|signing|encryption|webhook)[\-_]?key)/
+	def problems = []
+	def lines = text.readLines()
+	lines.eachWithIndex { line, i ->
+		def at = "line ${i + 1}"
+		def parts = line.split(/(?:^|\s)#/, 2)
+		def setting = typedIn(parts[0])
+		if (parts.size() > 1 && parts[1] =~ secretName) {
+			problems << "$at: a comment mentions a password or key. Remove the comment"
+		} else if (parts.size() > 1 && setting =~ /$secretName[\w.\-]*["']?\s*[:=]/) {
+			problems << "$at: a password or key has a comment after it. Remove the comment"
+		}
+		(setting =~ /$secretName[\w.\-]*["']?\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,}&]*)/).each { match ->
+			if (match[1].replaceAll(/^["']|["']$/, '')) {
+				problems << "$at: a password or key has a value typed in. Use \${NAME} with no default"
+			}
+		}
+		if (parts[0] =~ /$secretName[\w.\-]*["']?\s*:\s*$/) {
+			def next = lines.drop(i + 1).find { it.trim() && !it.trim().startsWith('#') } ?: ''
+			def indent = { String it -> it.length() - it.stripLeading().length() }
+			if (indent(next) > indent(line) && !(next =~ /[\w\-"']\s*:(\s|$)/)) {
+				problems << "$at: a password or key has a value typed in. Use \${NAME} with no default"
+			}
+		}
+		def rest = typedIn(line)
+		if (rest =~ /:\/\/[^\/\s@]*:[^\/\s@]+@/) {
+			problems << "$at: a web or database address has a password in it"
+		}
+		if (rest.contains('PRIVATE KEY') ||
+			rest.split(/[\s"',;=&\/]+/).any { it ==~ /(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9+_\-]{20,}/ }) {
+			problems << "$at: a long value that looks like a key"
+		}
+		if (parts[0].replaceAll(/optional:file:\S*/, '') =~ /\.env\b/) {
+			problems << "$at: reads .env, which is not part of a release"
+		}
+	}
+	problems.unique()
+}
+
+def failIfAny = { List problems ->
+	if (problems) {
+		throw new GradleException("Release stopped. Nothing was uploaded.\n  " + problems.join('\n  '))
+	}
+}
+
+def isSettingsFile = { String path ->
+	path ==~ /(?i)(.*\/)?([^\/]*\.env|\.env[^\/]*|application[^\/]*\.(ya?ml|properties))/
+}
+
+tasks.register('checkSettings') {
+	description = 'Checks that application.yaml only refers to passwords and keys and holds none.'
+	doLast {
+		def settings = file('src/resources/application.yaml')
+		if (!settings.exists()) {
+			throw new GradleException("Release stopped. $settings is missing.")
+		}
+		def text = settings.getText('UTF-8')
+		def problems = problemsIn(text)
+		def backend = (file('../compose.yaml').text =~ /(?ms)^  backend:$.*?(?=^  \S|\z)/)[0]
+		text.readLines().eachWithIndex { line, i ->
+			(line.split(/(?:^|\s)#/, 2)[0] =~ /\$\{([^\$\{\}:.]+)\}/).each { match ->
+				if (!(backend =~ /(?m)^\s*- ${match[1]}=/)) {
+					problems << "line ${i + 1}: \${${match[1]}} is not passed to the app. Use a name listed under backend in compose.yaml"
+				}
+			}
+		}
+		failIfAny(problems.collect { "application.yaml $it" })
+		println 'application.yaml holds no passwords or keys.'
+	}
+}
+
+tasks.register('checkImages') {
+	description = 'Checks the files inside the built images. Use -PimageVersion=1.0.0.1'
+	doLast {
+		def version = project.property('imageVersion')
+		def problems = []
+		def jars = 0
+		["budget-app-backend:$version", "budget-app-suggestion-engine:$version"].each { image ->
+			def files = 0
+			def tar = new File(temporaryDir, 'image.tar')
+			def output = new ByteArrayOutputStream()
+			exec {
+				commandLine 'docker', 'create', image
+				standardOutput = output
+			}
+			def container = output.toString().trim()
+			try {
+				exec { commandLine 'docker', 'export', '-o', tar.path, container }
+				tarTree(tar).visit { entry ->
+					files++
+					if (isSettingsFile(entry.path)) {
+						problems << "$image contains $entry.path"
+					}
+					if (entry.path ==~ /app\/[^\/]*\.jar/) {
+						jars++
+						zipTree(entry.file).visit { inner ->
+							if (inner.path == 'BOOT-INF/classes/application.yaml') {
+								problems.addAll(problemsIn(inner.file.getText('UTF-8')).collect { "$image application.yaml $it" })
+							} else if (isSettingsFile(inner.path)) {
+								problems << "$image contains $inner.path"
+							}
+						}
+					}
+				}
+			} finally {
+				exec { commandLine 'docker', 'rm', container }
+				delete temporaryDir
+			}
+			println "$image: looked at $files files."
+		}
+		failIfAny(problems)
+		if (jars == 0) {
+			throw new GradleException('Release stopped. The backend jar was not found, so it could not be checked.')
+		}
+		println 'The images hold no passwords or keys.'
+	}
+}

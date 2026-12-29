@@ -1,25 +1,23 @@
-# Gradle cache and build outputs
-.gradle/
-build/classes/
-build/tmp/
-build/reports/
-build/test-results/
-build/generated/
+# Leave everything out, then allow only what the images need.
+# Settings files must never get into an image.
+*
+!build/libs/
+!suggestion_engine/
 
-# Python Virtual Environments & caches anywhere in the tree
+**/.env*
+**/*.env
+**/application*.yaml
+**/application*.yml
+**/application*.properties
+
+# Each person's trained model. The server mounts these
+suggestion_engine/artifacts/
+
+# Python virtual environments and caches
 **/.venv/
 **/*venv*/
-**/.training_venv/
 **/__pycache__/
-*.pyc
+**/*.pyc
 
-# IDEs and Version Control
-.git/
-.gitignore
-.idea/
-.vscode/
-bin/
-
-# Logs and temp files
-*.log
-tmp/
+# Logs
+**/*.log
