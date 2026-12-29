@@ -69,7 +69,7 @@ tasks.named('test') {
 
 // Releases contain application.yaml only, never .env or the settings for one environment
 tasks.withType(Jar).configureEach {
-	exclude '**/.env*', '**/application-*.yaml', '**/application-*.yml', '**/application-*.properties'
+	exclude '**/.env*', '**/*.env', '**/application-*.yaml', '**/application-*.yml', '**/application-*.properties'
 }
 
 apply from: 'gradle/release-checks.gradle'

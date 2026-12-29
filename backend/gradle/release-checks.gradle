@@ -6,35 +6,49 @@ def typedIn = { String value ->
 	def previous = null
 	while (text != previous) {
 		previous = text
-		text = text.replaceAll(/\$\{[^${}:]*:?([^${}]*)\}/, '$1')
+		text = text.replaceAll(/\$\{[^\$\{\}:]*:?([^\$\{\}]*)\}/, '$1')
 	}
 	text.trim()
 }
 
-// Commented-out lines are checked too, because comments are published with the file.
+// Comments count too, because they are published with the file.
 def problemsIn = { String text ->
+	if (text.contains('\u0000') || text.contains('\uFFFD')) {
+		return ['can\'t be read. Save it as UTF-8']
+	}
+	def secretName = /(?i)(?:password|passwd|passphrase|pwd|secret|token|credential|(?<![a-z])pass(?![a-z])|(?:api|private|access|signing|encryption|webhook)[\-_]?key)/
 	def problems = []
 	def lines = text.readLines()
 	lines.eachWithIndex { line, i ->
 		def at = "line ${i + 1}"
-		def isComment = line.trim().startsWith('#')
-		(line =~ /(?i)([\w.\-]*(?:password|passwd|pwd|secret|token|credential|api-?_?key|private-?_?key|access-?_?key)[\w.\-]*)["']?\s*[:=]\s*(\$\{.*\}[^\s,}]*|"[^"]*"|'[^']*'|[^\s,}]*)/).each { match ->
-			def value = typedIn(match[2].replaceAll(/^["']|["']$/, ''))
-			def next = lines.drop(i + 1).find { it.trim() && !it.trim().startsWith('#') }
-			def continues = !match[2] && !isComment && next && next =~ /^\s+/ &&
-				next.indexOf(next.trim()) > line.indexOf(line.trim()) && !(next =~ /[\w\-"']\s*:(\s|$)/)
-			if (value || continues) {
-				problems << "$at: '${match[1]}' has a value typed in. Use \${NAME} with no default"
+		def parts = line.split(/(?:^|\s)#/, 2)
+		def setting = typedIn(parts[0])
+		if (parts.size() > 1 && parts[1] =~ secretName) {
+			problems << "$at: a comment mentions a password or key. Remove the comment"
+		} else if (parts.size() > 1 && setting =~ /$secretName[\w.\-]*["']?\s*[:=]/) {
+			problems << "$at: a password or key has a comment after it. Remove the comment"
+		}
+		(setting =~ /$secretName[\w.\-]*["']?\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,}&]*)/).each { match ->
+			if (match[1].replaceAll(/^["']|["']$/, '')) {
+				problems << "$at: a password or key has a value typed in. Use \${NAME} with no default"
+			}
+		}
+		if (parts[0] =~ /$secretName[\w.\-]*["']?\s*:\s*$/) {
+			def next = lines.drop(i + 1).find { it.trim() && !it.trim().startsWith('#') } ?: ''
+			def indent = { String it -> it.length() - it.stripLeading().length() }
+			if (indent(next) > indent(line) && !(next =~ /[\w\-"']\s*:(\s|$)/)) {
+				problems << "$at: a password or key has a value typed in. Use \${NAME} with no default"
 			}
 		}
 		def rest = typedIn(line)
 		if (rest =~ /:\/\/[^\/\s@]*:[^\/\s@]+@/) {
 			problems << "$at: a web or database address has a password in it"
 		}
-		if (rest.split(/[\s"',;=&\/]+/).any { it ==~ /(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9+_\-]{20,}/ }) {
+		if (rest.contains('PRIVATE KEY') ||
+			rest.split(/[\s"',;=&\/]+/).any { it ==~ /(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9+_\-]{20,}/ }) {
 			problems << "$at: a long value that looks like a key"
 		}
-		if (!isComment && line =~ /\.env\b/) {
+		if (parts[0].replaceAll(/optional:file:\S*/, '') =~ /\.env\b/) {
 			problems << "$at: reads .env, which is not part of a release"
 		}
 	}
@@ -48,7 +62,7 @@ def failIfAny = { List problems ->
 }
 
 def isSettingsFile = { String path ->
-	path ==~ /(?i)(.*\/)?(\.env[^\/]*|application[^\/]*\.(ya?ml|properties))/
+	path ==~ /(?i)(.*\/)?([^\/]*\.env|\.env[^\/]*|application[^\/]*\.(ya?ml|properties))/
 }
 
 tasks.register('checkSettings') {

@@ -5,9 +5,13 @@
 !suggestion_engine/
 
 **/.env*
+**/*.env
 **/application*.yaml
 **/application*.yml
 **/application*.properties
+
+# Each person's trained model. The server mounts these
+suggestion_engine/artifacts/
 
 # Python virtual environments and caches
 **/.venv/
