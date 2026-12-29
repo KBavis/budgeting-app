@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -105,11 +104,18 @@ public class MonthlyCategoryPerformanceServiceTests {
         doReturn(getTransactions()).when(categoryPerformanceService).getCategoryTransactions(any(MonthYear.class), any(Long.class));
 
         // act
-        RuntimeException e = assertThrows(RuntimeException.class, () ->  categoryPerformanceService.generateMonthlyCategoryPerformances(userId, monthYear, zeroAllocationList));
+        categoryPerformanceService.generateMonthlyCategoryPerformances(userId, monthYear, zeroAllocationList);
 
-        // assert
-        assertEquals("Unable to calculate Category utilization due to Category allocation <= 0", e.getMessage());
+        // assert - spending is still reported, but there is no budget to measure it against
+        verify(repository, times(1)).saveAll(argumentCaptor.capture());
+        assertEquals(1, argumentCaptor.getValue().size());
 
+        MonthlyCategoryPerformance actual = argumentCaptor.getValue().get(0);
+        assertEquals(1L, actual.getCategoryId());
+        assertEquals(600.0, actual.getTotalSpend());
+        assertEquals(0.0, actual.getTotalAmountAllocated());
+        assertEquals(0.0, actual.getCategoryPercentUtilization());
+        assertEquals(1, actual.getTransactionCount());
     }
 
     @Test

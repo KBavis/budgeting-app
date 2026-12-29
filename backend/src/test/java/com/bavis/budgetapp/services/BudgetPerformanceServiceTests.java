@@ -676,6 +676,22 @@ public class BudgetPerformanceServiceTests {
     }
 
     @Test
+    @DisplayName("Test generateBudgetOverviews reports 0 utilization when money is spent against a $0 budget")
+    void testGenerateBudgetOverviews_ZeroBudgetWithSpending() {
+        //Mock
+        wantsCatVt.setBudgetAmount(0.0);
+        when(transactionService.fetchCategoryTransactions(eq(wantsCategory.getCategoryId()), any())).thenReturn(List.of(wantsTransaction));
+        doReturn(0.0).when(budgetPerformanceService)
+                .calculateTotalAmountSaved(any(OverviewType.class), any(double.class), any(), any());
+
+        BudgetOverview overview = budgetPerformanceService.generateBudgetOverviews(userCategories, monthYear, user).get(OverviewType.WANTS);
+
+        assertEquals(0, overview.getTotalPercentUtilized());
+        assertEquals(wantsTransaction.getAmount(), overview.getTotalSpent());
+        assertEquals(-wantsTransaction.getAmount(), overview.getSavedAmountAttributesTotal());
+    }
+
+    @Test
     @DisplayName("Test generateBudgetOverviews with no transactions corresponding to Categories")
     void testGenerateBudgetOverviews_NoTransactionsAssociated() {
         //Mock

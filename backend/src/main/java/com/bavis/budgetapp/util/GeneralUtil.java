@@ -181,4 +181,21 @@ public class GeneralUtil {
         return isActive(startDate, endDate, LocalDate.now());
     }
 
+    /**
+     * Calculates how much of a budget has been used, rounded to two decimal places (0.25 is 25%)
+     *
+     * @param amountSpent
+     *          - total amount spent
+     * @param amountBudgeted
+     *          - total amount budgeted
+     * @return
+     *          - portion of the budget used, or 0 when there is no budget to measure the spending against
+     */
+    public static double calculateUtilization(double amountSpent, double amountBudgeted) {
+        if (amountBudgeted <= 0) {
+            return 0;
+        }
+        return Math.round((amountSpent / amountBudgeted) * 100.0) / 100.0;
+    }
+
 }

@@ -159,4 +159,18 @@ public class GeneralUtilTests {
 
         assertEquals("Phrase", output);
     }
+
+    @Test
+    void testCalculateUtilization_RoundsToTwoDecimals() {
+        assertEquals(0.33, GeneralUtil.calculateUtilization(100, 300));
+        assertEquals(3.0, GeneralUtil.calculateUtilization(600, 200));
+    }
+
+    @Test
+    void testCalculateUtilization_NoBudget_ReturnsZero() {
+        assertEquals(0.0, GeneralUtil.calculateUtilization(0, 0));
+        assertEquals(0.0, GeneralUtil.calculateUtilization(25, 0));
+        assertEquals(0.0, GeneralUtil.calculateUtilization(-25, 0));
+        assertEquals(0.0, GeneralUtil.calculateUtilization(25, -10));
+    }
 }

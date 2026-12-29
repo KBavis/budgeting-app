@@ -242,8 +242,7 @@ public class BudgetPerformanceServiceImpl implements BudgetPerformanceService{
                     .sum();
 
             //Calculate Budget Utilization
-            double totalBudgetUtilization = totalAmountSpent != 0 ? totalAmountSpent / totalAmountBudgeted : 0;
-            if (totalBudgetUtilization != 0) { totalBudgetUtilization = (double) Math.round(totalBudgetUtilization * 100) / 100; }
+            double totalBudgetUtilization = GeneralUtil.calculateUtilization(totalAmountSpent, totalAmountBudgeted);
 
             //Calculate Savings
             log.info("Total Amount Budgeted {} and Total Amount Spent {}", totalAmountBudgeted, totalAmountSpent);
