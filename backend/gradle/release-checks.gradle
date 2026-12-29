@@ -68,11 +68,21 @@ def isSettingsFile = { String path ->
 tasks.register('checkSettings') {
 	description = 'Checks that application.yaml only refers to passwords and keys and holds none.'
 	doLast {
-		def file = file('src/resources/application.yaml')
-		if (!file.exists()) {
-			throw new GradleException("Release stopped. $file is missing.")
+		def settings = file('src/resources/application.yaml')
+		if (!settings.exists()) {
+			throw new GradleException("Release stopped. $settings is missing.")
 		}
-		failIfAny(problemsIn(file.getText('UTF-8')).collect { "application.yaml $it" })
+		def text = settings.getText('UTF-8')
+		def problems = problemsIn(text)
+		def backend = (file('../compose.yaml').text =~ /(?ms)^  backend:$.*?(?=^  \S|\z)/)[0]
+		text.readLines().eachWithIndex { line, i ->
+			(line.split(/(?:^|\s)#/, 2)[0] =~ /\$\{([^\$\{\}:.]+)\}/).each { match ->
+				if (!(backend =~ /(?m)^\s*- ${match[1]}=/)) {
+					problems << "line ${i + 1}: \${${match[1]}} is not passed to the app. Use a name listed under backend in compose.yaml"
+				}
+			}
+		}
+		failIfAny(problems.collect { "application.yaml $it" })
 		println 'application.yaml holds no passwords or keys.'
 	}
 }

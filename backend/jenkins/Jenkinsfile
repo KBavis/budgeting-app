@@ -30,10 +30,10 @@ pipeline {
         stage('Copy Config Files') {
             steps {
                 dir('backend/src/resources/') {
-                    bat 'copy "D:\\Code\\Workplace\\BudgetApp\\budgeting-app\\backend\\src\\resources\\application.yaml" .'
+                    bat 'copy "C:\\Users\\kelle\\Code\\Budget-App\\budgeting-app\\backend\\src\\resources\\application.yaml" .'
                     // a release doesn't use .env, so keep it out of the build folder
                     bat 'if exist .env del /f /q .env'
-                    bat 'copy "D:\\Code\\Workplace\\BudgetApp\\budgeting-app\\backend\\src\\resources\\application-test.yaml" .'
+                    bat 'copy "C:\\Users\\kelle\\Code\\Budget-App\\budgeting-app\\backend\\src\\resources\\application-test.yaml" .'
                 }
             }
         }
@@ -48,8 +48,11 @@ pipeline {
 
         stage('Build Gradle') {
             steps {
-                dir('backend') {
-                    bat 'gradle clean build'
+                // the tests need these names to exist, but never use the real values
+                withEnv(['PASSWORD=unused', 'PLAID_API_BASE_URL=http://localhost', 'PLAID_CLIENT_ID=unused', 'PLAID_SECRET=unused', 'MAILGUN_API_KEY=unused']) {
+                    dir('backend') {
+                        bat 'gradle clean build'
+                    }
                 }
             }
         }
@@ -135,8 +138,8 @@ pipeline {
                             REM copy latest application configs
                             scp -i "%SSH_KEY%" -o StrictHostKeyChecking=no compose.yaml %SSH_USER%@%SERVER_IP%:/home/deployuser
 
-                            REM ssh to download the new version while the site is still up, then update version and restart containers
-                            ssh -i "%SSH_KEY%" -o StrictHostKeyChecking=no %SSH_USER%@%SERVER_IP% "cd /home/deployuser && BACKEND_VERSION=%VERSION% docker-compose pull backend suggestion-engine && docker-compose down && sed -i 's/^BACKEND_VERSION=.*/BACKEND_VERSION=%VERSION%/' .env && docker-compose up -d"
+                            REM ssh to check that the server has every value the app needs and download the new version, both while the site is still up. Then update version and restart containers
+                            ssh -i "%SSH_KEY%" -o StrictHostKeyChecking=no %SSH_USER%@%SERVER_IP% "cd /home/deployuser && for n in USERNAME PASSWORD PLAID_CLIENT_ID PLAID_SECRET MAILGUN_API_KEY; do grep -q ^$n=. .env || { echo Deploy stopped and the site was left running. $n has no value in the .env file on the server; exit 1; }; done && BACKEND_VERSION=%VERSION% docker-compose pull backend suggestion-engine && docker-compose down && sed -i 's/^BACKEND_VERSION=.*/BACKEND_VERSION=%VERSION%/' .env && docker-compose up -d"
                         '''
                     }
                 }
