@@ -38,6 +38,7 @@ services:
     environment:
       - USERNAME=${DB_USER}
       - PASSWORD=${DB_PASS}
+      - SPRING_DATASOURCE_PASSWORD=${DB_PASS}
       - PLAID_CLIENT_ID=${PLAID_CLIENT_ID}
       - PLAID_SECRET=${PLAID_SECRET}
       - PLAID_ENV=production
