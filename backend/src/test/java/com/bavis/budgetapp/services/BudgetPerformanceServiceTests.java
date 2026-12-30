@@ -2,6 +2,7 @@ package com.bavis.budgetapp.services;
 
 import com.bavis.budgetapp.constants.OverviewType;
 import com.bavis.budgetapp.dao.BudgetPerformanceRepository;
+import com.bavis.budgetapp.dao.MonthlyCategoryPerformanceRepository;
 import com.bavis.budgetapp.entity.analysis.BudgetPerformance;
 import com.bavis.budgetapp.entity.Category;
 import com.bavis.budgetapp.entity.CategoryType;
@@ -15,6 +16,7 @@ import com.bavis.budgetapp.service.MonthlyCategoryPerformanceService;
 import com.bavis.budgetapp.service.TransactionService;
 import com.bavis.budgetapp.service.UserService;
 import com.bavis.budgetapp.service.impl.BudgetPerformanceServiceImpl;
+import com.bavis.budgetapp.service.impl.MonthlyCategoryPerformanceServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,7 @@ import org.mockito.MockitoAnnotations;
 import org.mockito.Spy;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -673,6 +676,74 @@ public class BudgetPerformanceServiceTests {
                 default -> fail("Unexpected BudgetOverview Type");
             }
         }
+    }
+
+    @Test
+    @DisplayName("Test generateBudgetOverviews reports 0% utilization for a group without a budget, and still counts its spending")
+    void testGenerateBudgetOverviews_GroupWithoutBudget() {
+        for (double budgetAmount : new double[]{0.0, -100.0}) {
+            needsCatVt.setBudgetAmount(budgetAmount);
+            when(transactionService.fetchCategoryTransactions(eq(needsCategory.getCategoryId()), any())).thenReturn(List.of(needsTransaction));
+            when(transactionService.fetchCategoryTransactions(eq(wantsCategory.getCategoryId()), any())).thenReturn(List.of(wantsTransaction));
+
+            HashMap<OverviewType, BudgetOverview> budgetOverviews = budgetPerformanceService.generateBudgetOverviews(userCategories, monthYear, user);
+
+            BudgetOverview needs = budgetOverviews.get(OverviewType.NEEDS);
+            assertEquals(0.0, needs.getTotalPercentUtilized());
+            assertEquals(500.0, needs.getTotalSpent());
+            assertEquals(budgetAmount, needs.getTotalAmountAllocated());
+            assertEquals(budgetAmount - 500.0, needs.getSavedAmountAttributesTotal());
+            assertEquals(0.5, budgetOverviews.get(OverviewType.WANTS).getTotalPercentUtilized());
+        }
+    }
+
+    @Test
+    @DisplayName("Test generateBudgetOverviews when no Category has a budget")
+    void testGenerateBudgetOverviews_NothingBudgeted() {
+        needsCatVt.setBudgetAmount(0);
+        wantsCatVt.setBudgetAmount(0);
+        investmentsCatVt.setBudgetAmount(0);
+        when(transactionService.fetchCategoryTransactions(any(Long.class), any())).thenReturn(List.of(needsTransaction));
+
+        HashMap<OverviewType, BudgetOverview> budgetOverviews = budgetPerformanceService.generateBudgetOverviews(userCategories, monthYear, user);
+
+        assertEquals(4, budgetOverviews.size());
+        budgetOverviews.values().forEach(overview -> assertEquals(0.0, overview.getTotalPercentUtilized()));
+        assertEquals(1500.0, budgetOverviews.get(OverviewType.GENERAL).getTotalSpent());
+    }
+
+    @Test
+    @DisplayName("Test runGenerateBudgetPerformanceJob saves every user's summary when one of them has a Category without a budget")
+    void testRunGenerateBudgetPerformanceJob_CategoryWithoutBudget_DoesNotStopOtherUsers() {
+        //Arrange - use the real category summaries, so that only the database is replaced
+        MonthlyCategoryPerformanceRepository categoryPerformanceRepository = mock(MonthlyCategoryPerformanceRepository.class);
+        MonthlyCategoryPerformanceServiceImpl realCategoryPerformanceService = new MonthlyCategoryPerformanceServiceImpl();
+        ReflectionTestUtils.setField(realCategoryPerformanceService, "repository", categoryPerformanceRepository);
+        ReflectionTestUtils.setField(realCategoryPerformanceService, "transactionService", transactionService);
+        ReflectionTestUtils.setField(realCategoryPerformanceService, "effectivityService", effectivityService);
+        ReflectionTestUtils.setField(budgetPerformanceService, "categoryPerformanceService", realCategoryPerformanceService);
+
+        User otherUser = User.builder().userId(2L).build();
+        needsCatVt.setBudgetAmount(0);
+
+        //Mock
+        when(userService.readAll()).thenReturn(List.of(user, otherUser));
+        when(categoryService.findAllEntities(eq(user), any())).thenReturn(List.of(needsCategory));
+        when(categoryService.findAllEntities(eq(otherUser), any())).thenReturn(List.of(wantsCategory));
+        when(transactionService.fetchCategoryTransactions(eq(needsCategory.getCategoryId()), any())).thenReturn(List.of(needsTransaction));
+        when(transactionService.fetchCategoryTransactions(eq(wantsCategory.getCategoryId()), any())).thenReturn(List.of(wantsTransaction));
+
+        //Act
+        budgetPerformanceService.runGenerateBudgetPerformanceJob(monthYear);
+
+        //Assert
+        verify(budgetPerformanceRepository, times(1)).saveAllAndFlush(argumentCaptor.capture());
+        List<BudgetPerformance> saved = argumentCaptor.getValue();
+        assertEquals(List.of(1L, 2L), saved.stream().map(performance -> performance.getId().getUserId()).toList());
+        assertEquals(0.0, saved.get(0).getNeedsOverview().getTotalPercentUtilized());
+        assertEquals(500.0, saved.get(0).getNeedsOverview().getTotalSpent());
+        assertEquals(0.5, saved.get(1).getWantsOverview().getTotalPercentUtilized());
+        verify(categoryPerformanceRepository, times(2)).saveAll(any());
     }
 
     @Test

@@ -78,10 +78,10 @@ public class MonthlyCategoryPerformanceServiceImpl implements MonthlyCategoryPer
             Double totalSpend = getTotalSpend(categoryTransactions);
             Integer transactionCount = categoryTransactions.size();
 
-            if (totalAmountAllocated <= 0) {
-                throw new RuntimeException("Unable to calculate Category utilization due to Category allocation <= 0");
-            }
-            Double categoryUtilization = Math.round((totalSpend / totalAmountAllocated) * 100.0) / 100.0;;
+            // a Category without a budget has nothing to utilize; its spending is still reported via totalSpend
+            Double categoryUtilization = totalAmountAllocated > 0
+                    ? Math.round((totalSpend / totalAmountAllocated) * 100.0) / 100.0
+                    : 0.0;
 
             MonthlyCategoryPerformance categoryPerformance = MonthlyCategoryPerformance.builder()
                     .categoryTypeId(categoryTypeId)
