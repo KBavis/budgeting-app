@@ -241,8 +241,8 @@ public class BudgetPerformanceServiceImpl implements BudgetPerformanceService{
                     .mapToDouble(Transaction::getAmount)
                     .sum();
 
-            //Calculate Budget Utilization
-            double totalBudgetUtilization = totalAmountSpent != 0 ? totalAmountSpent / totalAmountBudgeted : 0;
+            //Calculate Budget Utilization (nothing can be utilized when there is no budget)
+            double totalBudgetUtilization = totalAmountBudgeted > 0 ? totalAmountSpent / totalAmountBudgeted : 0;
             if (totalBudgetUtilization != 0) { totalBudgetUtilization = (double) Math.round(totalBudgetUtilization * 100) / 100; }
 
             //Calculate Savings

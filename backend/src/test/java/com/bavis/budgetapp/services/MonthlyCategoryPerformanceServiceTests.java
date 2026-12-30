@@ -35,11 +35,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -87,29 +85,55 @@ public class MonthlyCategoryPerformanceServiceTests {
 
     @Test
     void testGenerateMonthlyCategoryPerformances_handlesZeroOrLess_allocations() {
-
         // arrange
-        Category zeroAllocation = Category.builder().categoryId(1L).validTimes(new ArrayList<>()).build();
-        CategoryVt zeroAllocationVt = CategoryVt.builder()
-                .category(zeroAllocation)
-                .budgetAmount(0.0)
-                .categoryType(new CategoryType())
-                .startDate(TemporalConstants.BEGINNING_OF_TIME)
-                .endDate(TemporalConstants.END_OF_TIME)
-                .build();
-        zeroAllocation.getValidTimes().add(zeroAllocationVt);
-        List<Category> zeroAllocationList = List.of(zeroAllocation);
+        Category zeroAllocation = getCategoryWithBudget(1L, 0.0);
+        Category negativeAllocation = getCategoryWithBudget(2L, -50.0);
+        Transaction transaction = getMarchTransaction(600.0);
 
         // mocks
-        doReturn(600.00).when(categoryPerformanceService).getTotalSpend(anyList());
-        doReturn(getTransactions()).when(categoryPerformanceService).getCategoryTransactions(any(MonthYear.class), any(Long.class));
+        when(transactionServiceMock.fetchCategoryTransactions(any(Long.class), any())).thenReturn(List.of(transaction));
 
         // act
-        RuntimeException e = assertThrows(RuntimeException.class, () ->  categoryPerformanceService.generateMonthlyCategoryPerformances(userId, monthYear, zeroAllocationList));
+        categoryPerformanceService.generateMonthlyCategoryPerformances(userId, monthYear, List.of(zeroAllocation, negativeAllocation));
 
-        // assert
-        assertEquals("Unable to calculate Category utilization due to Category allocation <= 0", e.getMessage());
+        // assert - no budget means no utilization, but the actual spending is still reported
+        List<MonthlyCategoryPerformance> actualPerformances = getSavedPerformances();
+        assertEquals(2, actualPerformances.size());
+        assertEquals(0.0, actualPerformances.get(0).getTotalAmountAllocated());
+        assertEquals(-50.0, actualPerformances.get(1).getTotalAmountAllocated());
+        for (MonthlyCategoryPerformance actual : actualPerformances) {
+            assertEquals(0.0, actual.getCategoryPercentUtilization());
+            assertEquals(600.0, actual.getTotalSpend());
+            assertEquals(1, actual.getTransactionCount());
+            assertEquals(1, actual.getTopMerchants().size());
+        }
+    }
 
+    @Test
+    void testGenerateMonthlyCategoryPerformances_zeroAllocation_withoutSpending() {
+        when(transactionServiceMock.fetchCategoryTransactions(any(Long.class), any())).thenReturn(Collections.emptyList());
+
+        categoryPerformanceService.generateMonthlyCategoryPerformances(userId, monthYear, List.of(getCategoryWithBudget(1L, 0.0)));
+
+        List<MonthlyCategoryPerformance> actualPerformances = getSavedPerformances();
+        assertEquals(1, actualPerformances.size());
+        assertEquals(0.0, actualPerformances.get(0).getCategoryPercentUtilization());
+        assertEquals(0.0, actualPerformances.get(0).getTotalSpend());
+        assertEquals(0, actualPerformances.get(0).getTransactionCount());
+    }
+
+    @Test
+    void testGenerateMonthlyCategoryPerformances_zeroAllocation_doesNotAffectOtherCategories() {
+        Transaction transaction = getMarchTransaction(50.0);
+        when(transactionServiceMock.fetchCategoryTransactions(any(Long.class), any())).thenReturn(List.of(transaction));
+
+        categoryPerformanceService.generateMonthlyCategoryPerformances(userId, monthYear,
+                List.of(getCategoryWithBudget(1L, 0.0), getCategoryWithBudget(2L, 200.0)));
+
+        List<MonthlyCategoryPerformance> actualPerformances = getSavedPerformances();
+        assertEquals(2, actualPerformances.size());
+        assertEquals(0.0, actualPerformances.get(0).getCategoryPercentUtilization());
+        assertEquals(0.25, actualPerformances.get(1).getCategoryPercentUtilization());
     }
 
     @Test
@@ -298,6 +322,34 @@ public class MonthlyCategoryPerformanceServiceTests {
         verify(repository, times(1)).flush();
     }
 
+
+    private List<MonthlyCategoryPerformance> getSavedPerformances() {
+        verify(repository, times(1)).saveAll(argumentCaptor.capture());
+        return argumentCaptor.getValue();
+    }
+
+    private Transaction getMarchTransaction(double amount) {
+        return Transaction.builder()
+                .merchantName("Dunkin'")
+                .amount(amount)
+                .date(LocalDate.of(2024, 3, 20))
+                .build();
+    }
+
+    private Category getCategoryWithBudget(Long categoryId, double budgetAmount) {
+        Category category = Category.builder()
+                .categoryId(categoryId)
+                .validTimes(new ArrayList<>())
+                .build();
+        category.getValidTimes().add(CategoryVt.builder()
+                .category(category)
+                .categoryType(new CategoryType())
+                .budgetAmount(budgetAmount)
+                .startDate(TemporalConstants.BEGINNING_OF_TIME)
+                .endDate(TemporalConstants.END_OF_TIME)
+                .build());
+        return category;
+    }
 
     private List<Category> getCategories() {
         CategoryType categoryType = CategoryType.builder()
